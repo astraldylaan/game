@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Explora — Demo</title>
+  <style>
+    html,body{height:100%;margin:0;font-family:Inter, system-ui, sans-serif;background:#071029;color:#e6f6ff}
+    #game{display:block;width:100vw;height:100vh}
+    .ui{
+      position:fixed;left:12px;top:12px;background:rgba(0,0,0,0.25);backdrop-filter:blur(6px);padding:10px;border-radius:8px;color:#dff7ff;font-size:13px
+    }
+    .hint{opacity:0.85}
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div class="ui">
+    <div style="font-weight:700">Explora — Demo</div>
+    <div class="hint">Mover: W A S D • Cámara sigue al jugador • Solo exploración</div>
+    <div style="margin-top:6px;font-size:12px;opacity:0.9">Presiona F para alternar filtro nocturno</div>
+  </div>
+
+<script>
+// Juego sencillo de exploración con estilo inspirado en la imagen.
+// Single-file: coloca este index.html en la rama gh-pages o en root de tu repo y activa GitHub Pages.
+
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+let DPR = Math.min(window.devicePixelRatio || 1, 2);
+function resize(){
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.floor(window.innerWidth * DPR);
+  canvas.height = Math.floor(window.innerHeight * DPR);
+  canvas.style.width = window.innerWidth + 'px';
+  canvas.style.height = window.innerHeight + 'px';
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+}
+window.addEventListener('resize', resize);
+resize();
+
+// Mundo
+const world = {
+  width: 4000,
+  height: 2200
+};
+
+// Jugador
+const player = {
+  x: world.width/2,
+  y: world.height/2 + 200,
+  speed: 280, // px/s
+  size: 18
+};
+
+// Cámara
+const camera = { x:0, y:0, smooth:0.12 };
+
+// Input
+const input = { up:false, down:false, left:false, right:false };
+window.addEventListener('keydown', e => {
+  if (e.key === 'w' || e.key === 'W' || e.key === 'ArrowUp') input.up = true;
+  if (e.key === 's' || e.key === 'S' || e.key === 'ArrowDown') input.down = true;
+  if (e.key === 'a' || e.key === 'A' || e.key === 'ArrowLeft') input.left = true;
+  if (e.key === 'd' || e.key === 'D' || e.key === 'ArrowRight') input.right = true;
+  if (e.key === 'f' || e.key === 'F') night = !night;
+});
+window.addEventListener('keyup', e => {
+  if (e.key === 'w' || e.key === 'W' || e.key === 'ArrowUp') input.up = false;
+  if (e.key === 's' || e.key === 'S' || e.key === 'ArrowDown') input.down = false;
+  if (e.key === 'a' || e.key === 'A' || e.key === 'ArrowLeft') input.left = false;
+  if (e.key === 'd' || e.key === 'D' || e.key === 'ArrowRight') input.right = false;
+});
+
+// Parallax layers: procedural mountains, trees, water, lighthouse silhouette
+function drawBackground(cx, cy, w, h, t){
+  // Sky gradient
+  const g = ctx.createLinearGradient(0,0,0,h);
+  if (!night) {
+    g.addColorStop(0, '#0b2f4f');
+    g.addColorStop(1, '#08324a');
+  } else {
+    g.addColorStop(0, '#021027');
+    g.addColorStop(1, '#041426');
+  }
+  ctx.fillStyle = g; ctx.fillRect(0,0,w,h);
+
+  // Far mountains (parallax 0.2)
+  drawMountains(0.2, '#063149', '#0b4a6b', 40, t);
+  // Middle mountains (parallax 0.45)
+  drawMountains(0.45, '#08384f', '#0f6a86', 80, t+1000);
+  // Trees layer
+  drawTrees(0.65, h);
+  // Water at bottom
+  drawWater(h - 160 + Math.sin(t*0.001)*6, t);
+  // Lighthouse on a small hill (world coords)
+  drawLighthouse(cx, cy, w, h);
+}
+
+function drawMountains(parallax, colorA, colorB, peaks, t){
+  const offset = (camera.x * parallax) % 800;
+  ctx.save();
+  ctx.translate(-offset, 0);
+  for (let i=-2;i<6;i++){
+    const x = i*800;
+    ctx.beginPath();
+    ctx.moveTo(x, 300);
+    for (let a=0;a<=peaks;a++){
+      const px = x + (a/peaks)*800;
+      const wave = Math.sin((a + i*3 + t*0.0005)*1.2);
+      const py = 300 - (Math.abs(wave) * (120 + (i*10)));
+      ctx.lineTo(px, py);
+    }
+    ctx.lineTo(x+800, 800);
+    ctx.lineTo(x,800);
+    const g = ctx.createLinearGradient(x,0,x+800,0);
+    g.addColorStop(0, colorA); g.addColorStop(1, colorB);
+    ctx.fillStyle = g;
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawTrees(parallax, h){
+  ctx.save();
+  const offset = (camera.x * parallax) % 600;
+  ctx.translate(-offset, 0);
+  for (let i=-3;i<12;i++){
+    const x = i*300 + 80;
+    const baseY = h - 220 - (Math.sin(i*0.6)*18);
+    // trunks
+    ctx.fillStyle = '#081b10'; ctx.fillRect(x, baseY, 8, 40);
+    // foliage
+    ctx.beginPath();
+    ctx.moveTo(x-28, baseY+6);
+    ctx.quadraticCurveTo(x, baseY-40, x+28, baseY+6);
+    ctx.quadraticCurveTo(x, baseY-12, x-28, baseY+6);
+    ctx.fillStyle = '#072a22'; ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawWater(y, t){
+  ctx.save();
+  const h = canvas.height/DPR;
+  // water rectangle
+  ctx.fillStyle = '#021d29';
+  ctx.fillRect(0,y, canvas.width/DPR, h - y);
+  // simple waves
+  ctx.globalAlpha = 0.45;
+  for (let i=0;i<6;i++){
+    ctx.beginPath();
+    const amp = 6 + i*1.8;
+    ctx.moveTo(0, y + i*14);
+    for (let x=0;x<canvas.width/DPR;x+=12){
+      ctx.lineTo(x, y + i*14 + Math.sin((x*0.02) + t*0.002 + i)*amp);
+    }
+    ctx.strokeStyle = 'rgba(120,200,220,0.08)'; ctx.stroke();
+  }
+  ctx.globalAlpha = 1; ctx.restore();
+}
+
+function drawLighthouse(cx, cy, w, h){
+  // We'll fix lighthouse near a known world position
+  const lighthouseWorld = { x: world.width/2 + 420, y: world.height/2 - 120 };
+  // Convert to screen
+  const sx = (lighthouseWorld.x - camera.x) + w/2;
+  const sy = (lighthouseWorld.y - camera.y) + h/2;
+
+  // glow
+  ctx.save();
+  const grd = ctx.createRadialGradient(sx, sy-80, 10, sx, sy-80, 160);
+  grd.addColorStop(0, 'rgba(255,210,140,0.85)');
+  grd.addColorStop(1, 'rgba(255,210,140,0)');
+  ctx.fillStyle = grd; ctx.beginPath(); ctx.arc(sx, sy-80, 160, 0, Math.PI*2); ctx.fill();
+
+  // tower
+  ctx.fillStyle = '#dfe6e9';
+  ctx.fillRect(sx-18, sy-120, 36, 120);
+  // light
+  ctx.fillStyle = '#ffd87a'; ctx.fillRect(sx-12, sy-140, 24, 24);
+  // house
+  ctx.fillStyle = '#18323f'; ctx.fillRect(sx-70, sy+0, 140, 60);
+  ctx.restore();
+}
+
+// Night toggle
+let night = false;
+
+// Simple map decorations (rocks/paths) — world-space objects
+const decor = [];
+for (let i=0;i<80;i++){
+  decor.push({
+    x: 200 + Math.random()*(world.width-400),
+    y: 400 + Math.random()*(world.height-600),
+    r: 6 + Math.random()*18,
+    kind: Math.random()>0.85 ? 'bush' : 'rock'
+  });
+}
+
+// Main loop
+let last = performance.now();
+function loop(now){
+  const dt = Math.min((now-last)/1000, 0.035);
+  last = now;
+  update(dt);
+  render(now);
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+function update(dt){
+  let vx = 0, vy = 0;
+  if (input.up) vy -= 1; if (input.down) vy += 1; if (input.left) vx -= 1; if (input.right) vx += 1;
+  const len = Math.hypot(vx, vy) || 1;
+  vx = vx/len; vy = vy/len;
+  player.x += vx * player.speed * dt;
+  player.y += vy * player.speed * dt;
+  // clamp to world
+  player.x = Math.max(40, Math.min(world.width-40, player.x));
+  player.y = Math.max(40, Math.min(world.height-40, player.y));
+
+  // camera easing to player
+  const targetX = player.x - canvas.width/DPR/2 + player.size/2;
+  const targetY = player.y - canvas.height/DPR/2 + player.size/2;
+  camera.x += (targetX - camera.x) * camera.smooth;
+  camera.y += (targetY - camera.y) * camera.smooth;
+}
+
+function render(t){
+  const w = canvas.width/DPR, h = canvas.height/DPR;
+  // background layers
+  drawBackground(camera.x, camera.y, w, h, t);
+
+  // world ground
+  ctx.save();
+  const groundY = h - 160;
+  // path
+  ctx.fillStyle = 'rgba(30,36,40,0.12)';
+  ctx.fillRect(0, groundY, w, 160);
+
+  // draw decor
+  for (let d of decor){
+    const sx = d.x - camera.x + w/2;
+    const sy = d.y - camera.y + h/2;
+    if (sx < -100 || sx > w+100 || sy < -100 || sy > h+100) continue;
+    ctx.beginPath();
+    if (d.kind === 'rock'){
+      ctx.fillStyle = '#0b2730'; ctx.ellipse(sx, sy, d.r, d.r*0.6, 0, 0, Math.PI*2); ctx.fill();
+    } else {
+      ctx.fillStyle = '#08322c'; ctx.beginPath(); ctx.arc(sx, sy, d.r+6, 0, Math.PI*2); ctx.fill();
+    }
+  }
+
+  // player
+  const px = player.x - camera.x + w/2;
+  const py = player.y - camera.y + h/2;
+  // shadow
+  ctx.beginPath(); ctx.ellipse(px, py + player.size*0.9, player.size*1.2, player.size*0.5, 0, 0, Math.PI*2);
+  ctx.fillStyle = 'rgba(0,0,0,0.18)'; ctx.fill();
+  // body
+  ctx.beginPath(); ctx.arc(px, py, player.size, 0, Math.PI*2);
+  const pg = ctx.createLinearGradient(px-player.size, py-player.size, px+player.size, py+player.size);
+  pg.addColorStop(0, '#77e6ff'); pg.addColorStop(1, '#1ea6d6');
+  ctx.fillStyle = pg; ctx.fill();
+  // outline
+  ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.stroke();
+
+  ctx.restore();
+
+  // vignette
+  ctx.save();
+  const vg = ctx.createLinearGradient(0,0,0,h);
+  if (night) { vg.addColorStop(0,'rgba(0,4,10,0.25)'); vg.addColorStop(1,'rgba(0,2,6,0.45)'); }
+  else { vg.addColorStop(0,'rgba(0,0,0,0)'); vg.addColorStop(1,'rgba(0,0,0,0.12)'); }
+  ctx.fillStyle = vg; ctx.fillRect(0,0,w,h);
+  ctx.restore();
+
+  // HUD: world coords
+  ctx.save(); ctx.font = '12px system-ui'; ctx.fillStyle = 'rgba(230,250,255,0.9)';
+  ctx.fillText(`x:${Math.round(player.x)} y:${Math.round(player.y)} — Mundo: ${world.width}×${world.height}`, 14, h-14);
+  ctx.restore();
+}
+
+</script>
+</body>
+</html>
